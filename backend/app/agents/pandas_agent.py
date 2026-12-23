@@ -2,6 +2,7 @@
 Each op also returns the equivalent readable pandas code as a string for transparency."""
 from __future__ import annotations
 
+import operator
 from typing import Any, Literal, Optional
 
 import pandas as pd
@@ -23,10 +24,29 @@ class PandasOpRequest(BaseModel):
 
 
 ALLOWED_AGG = {"mean", "sum", "count", "min", "max", "median", "std"}
-ALLOWED_FILTER_OPS = {"==", "!=", ">", "<", ">=", "<=", "contains"}
+_COMPARISONS = {
+    "==": operator.eq,
+    "!=": operator.ne,
+    ">": operator.gt,
+    "<": operator.lt,
+    ">=": operator.ge,
+    "<=": operator.le,
+}
+ALLOWED_FILTER_OPS = {*_COMPARISONS, "contains"}
+
+
+def _require_columns(df: pd.DataFrame, req: PandasOpRequest) -> None:
+    """Reject any column name in the request that the dataset does not have."""
+    names = [req.group_by, req.agg_col, req.pivot_index, req.pivot_columns,
+             req.pivot_values, req.filter_col, *(req.columns or [])]
+    unknown = [n for n in names if n and n not in df.columns]
+    if unknown:
+        raise ValueError(f"Unknown column(s): {', '.join(unknown)}")
 
 
 def run_pandas_op(df: pd.DataFrame, req: PandasOpRequest) -> dict:
+    _require_columns(df, req)
+
     if req.op == "groupby":
         if not req.group_by or not req.agg_col:
             raise ValueError("group_by and agg_col are required")
@@ -38,6 +58,8 @@ def run_pandas_op(df: pd.DataFrame, req: PandasOpRequest) -> dict:
     elif req.op == "pivot":
         if not (req.pivot_index and req.pivot_columns and req.pivot_values):
             raise ValueError("pivot_index, pivot_columns and pivot_values are required")
+        if (req.agg_func or "mean") not in ALLOWED_AGG:
+            raise ValueError(f"agg_func must be one of {ALLOWED_AGG}")
         result = pd.pivot_table(df, index=req.pivot_index, columns=req.pivot_columns, values=req.pivot_values, aggfunc=req.agg_func or "mean").reset_index()
         code = f'pd.pivot_table(df, index="{req.pivot_index}", columns="{req.pivot_columns}", values="{req.pivot_values}", aggfunc="{req.agg_func}").reset_index()'
 
@@ -48,7 +70,12 @@ def run_pandas_op(df: pd.DataFrame, req: PandasOpRequest) -> dict:
             result = df[df[req.filter_col].astype(str).str.contains(str(req.filter_value), case=False, na=False)]
             code = f'df[df["{req.filter_col}"].astype(str).str.contains("{req.filter_value}", case=False, na=False)]'
         else:
-            result = df.query(f'`{req.filter_col}` {req.filter_op} @val', local_dict={"val": req.filter_value})
+            # Never build a query string from request values: df.query() evaluates it as code.
+            try:
+                mask = _COMPARISONS[req.filter_op](df[req.filter_col], req.filter_value)
+            except TypeError as exc:
+                raise ValueError(f"Cannot compare column '{req.filter_col}' with {req.filter_value!r}") from exc
+            result = df[mask]
             code = f'df[df["{req.filter_col}"] {req.filter_op} {req.filter_value!r}]'
 
     elif req.op == "aggregate":
