@@ -1,16 +1,5 @@
 const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
 
-// A random per-browser ID, so each visitor only sees their own datasets and models.
-// getRandomValues rather than randomUUID: the latter is missing on plain-HTTP deployments.
-function getClientId(): string {
-  let id = localStorage.getItem("clientId");
-  if (!id) {
-    id = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
-    localStorage.setItem("clientId", id);
-  }
-  return id;
-}
-
 class ApiError extends Error {
   status: number;
   constructor(status: number, message: string) {
@@ -22,11 +11,7 @@ class ApiError extends Error {
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   const res = await fetch(`${API_URL}/api${path}`, {
     ...options,
-    headers: {
-      ...(options.body instanceof FormData ? {} : { "Content-Type": "application/json" }),
-      "X-Client-Id": getClientId(),
-      ...options.headers,
-    },
+    headers: options.body instanceof FormData ? options.headers : { "Content-Type": "application/json", ...options.headers },
   });
   if (!res.ok) {
     let detail = res.statusText;
@@ -82,7 +67,7 @@ export const api = {
   generateReport: async (datasetId: string, modelId?: string) => {
     const res = await fetch(`${API_URL}/api/reports/generate`, {
       method: "POST",
-      headers: { "Content-Type": "application/json", "X-Client-Id": getClientId() },
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ dataset_id: datasetId, model_id: modelId }),
     });
     if (!res.ok) throw new ApiError(res.status, "Report generation failed");
