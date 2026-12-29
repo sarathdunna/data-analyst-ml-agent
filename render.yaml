@@ -8,6 +8,8 @@ services:
     buildCommand: pip install -r requirements.txt
     startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
     healthCheckPath: /api/health
+    # Deploy each new commit on main once CI passes.
+    autoDeployTrigger: checksPass
     envVars:
       # numpy 1.26 / scipy 1.13 have no Python 3.13 wheels; pin 3.12 so the build doesn't compile from source.
       - key: PYTHON_VERSION
