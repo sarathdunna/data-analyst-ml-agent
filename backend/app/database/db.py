@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 from typing import Any, Iterator, Optional
 
 from app.core.config import get_settings
+from app.core.visitor import current_client_id
 
 _lock = threading.Lock()
 
@@ -41,9 +42,13 @@ def init_db() -> None:
                 columns_json TEXT,
                 created_at TEXT,
                 cleaning_log_json TEXT DEFAULT '[]',
-                is_cleaned INTEGER DEFAULT 0
+                is_cleaned INTEGER DEFAULT 0,
+                owner_id TEXT
             )"""
         )
+        # Databases created before datasets had owners: their rows stay ownerless and hidden.
+        if "owner_id" not in {r["name"] for r in conn.execute("PRAGMA table_info(datasets)")}:
+            conn.execute("ALTER TABLE datasets ADD COLUMN owner_id TEXT")
         conn.execute(
             """CREATE TABLE IF NOT EXISTS models (
                 id TEXT PRIMARY KEY,
@@ -68,22 +73,26 @@ def insert_dataset(row: dict[str, Any]) -> None:
     with get_conn() as conn:
         conn.execute(
             """INSERT INTO datasets (id, original_filename, stored_filename, n_rows, n_cols, columns_json,
-                created_at, cleaning_log_json, is_cleaned)
+                created_at, cleaning_log_json, is_cleaned, owner_id)
                VALUES (:id, :original_filename, :stored_filename, :n_rows, :n_cols, :columns_json,
-                :created_at, :cleaning_log_json, :is_cleaned)""",
-            row,
+                :created_at, :cleaning_log_json, :is_cleaned, :owner_id)""",
+            {**row, "owner_id": current_client_id()},
         )
 
 
 def get_dataset(dataset_id: str) -> Optional[sqlite3.Row]:
     with get_conn() as conn:
-        cur = conn.execute("SELECT * FROM datasets WHERE id = ?", (dataset_id,))
+        cur = conn.execute(
+            "SELECT * FROM datasets WHERE id = ? AND owner_id = ?", (dataset_id, current_client_id())
+        )
         return cur.fetchone()
 
 
 def list_datasets() -> list[sqlite3.Row]:
     with get_conn() as conn:
-        cur = conn.execute("SELECT * FROM datasets ORDER BY created_at DESC")
+        cur = conn.execute(
+            "SELECT * FROM datasets WHERE owner_id = ? ORDER BY created_at DESC", (current_client_id(),)
+        )
         return cur.fetchall()
 
 
@@ -108,13 +117,21 @@ def insert_model(row: dict[str, Any]) -> None:
 
 def get_model(model_id: str) -> Optional[sqlite3.Row]:
     with get_conn() as conn:
-        cur = conn.execute("SELECT * FROM models WHERE id = ?", (model_id,))
+        cur = conn.execute(
+            """SELECT m.* FROM models m JOIN datasets d ON d.id = m.dataset_id
+               WHERE m.id = ? AND d.owner_id = ?""",
+            (model_id, current_client_id()),
+        )
         return cur.fetchone()
 
 
 def list_models() -> list[sqlite3.Row]:
     with get_conn() as conn:
-        cur = conn.execute("SELECT * FROM models ORDER BY created_at DESC")
+        cur = conn.execute(
+            """SELECT m.* FROM models m JOIN datasets d ON d.id = m.dataset_id
+               WHERE d.owner_id = ? ORDER BY m.created_at DESC""",
+            (current_client_id(),),
+        )
         return cur.fetchall()
 
 
