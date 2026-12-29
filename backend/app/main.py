@@ -3,13 +3,12 @@ from __future__ import annotations
 
 import logging
 
-from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.api import datasets, ml, misc, query
 from app.core.config import get_settings
-from app.core.visitor import bind_client_id
 from app.database.db import init_db
 
 logging.basicConfig(level=logging.INFO)
@@ -18,7 +17,7 @@ logger = logging.getLogger("app")
 settings = get_settings()
 init_db()
 
-app = FastAPI(title="Data Analyst + ML Agent", version="1.0.0", dependencies=[Depends(bind_client_id)])
+app = FastAPI(title="Data Analyst + ML Agent", version="1.0.0")
 
 app.add_middleware(
     CORSMiddleware,
