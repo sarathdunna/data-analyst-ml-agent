@@ -19,7 +19,10 @@ export function DatasetProvider({ children }: { children: React.ReactNode }) {
     try {
       const list = await api.listDatasets();
       setDatasets(list);
-      if (!currentId && list.length > 0) setCurrentDatasetId(list[0].id);
+      // The stored selection may be gone (server reset) or predate per-browser ownership.
+      if (!list.some((d) => d.id === localStorage.getItem("currentDatasetId"))) {
+        setCurrentDatasetId(list[0]?.id ?? null);
+      }
     } catch {
       /* backend may be offline; ignore */
     }
