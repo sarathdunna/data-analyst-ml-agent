@@ -11,6 +11,7 @@ import pandas as pd
 from fastapi import UploadFile
 
 from app.core.config import get_settings
+from app.core.visitor import current_client_id
 from app.database import db
 from app.utils.security import safe_filename, resolve_within
 
@@ -34,6 +35,8 @@ def _read_dataframe(path: Path) -> pd.DataFrame:
 
 
 async def save_upload(file: UploadFile) -> dict:
+    if current_client_id() is None:
+        raise DatasetValidationError("Missing or invalid X-Client-Id header")
     settings = get_settings()
     suffix = Path(file.filename or "").suffix.lower()
     if suffix not in ALLOWED_EXTENSIONS:
@@ -101,6 +104,7 @@ def working_path(dataset_id: str) -> Path:
 
 def load_working_df(dataset_id: str) -> pd.DataFrame:
     """Return the cleaned/working dataset if it exists, else the original (never mutated)."""
+    get_dataset_meta(dataset_id)  # ownership check: the working file is found by ID alone
     wp = working_path(dataset_id)
     if wp.exists():
         return pd.read_csv(wp)
