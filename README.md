@@ -1,4 +1,4 @@
-# Data Analyst + ML Agent
+# Data Analyst and ML Agent
 
 A web app that takes a CSV or Excel file from upload to a trained, explained machine learning model and a PDF report, without writing code. I built it as my M.Tech major project.
 
